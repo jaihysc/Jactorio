@@ -8,6 +8,7 @@
 #include <noise/noiseutils.h>
 #include <set>
 
+#include "game/logic/conveyor_utility.h"
 #include "proto/noise_layer.h"
 #include "proto/sprite.h"
 #include "render/tile_renderer.h"
@@ -68,11 +69,19 @@ void game::World::DeleteChunk(const ChunkCoord& c_coord) {
             tex_ids[i] = 0;
         }
     }
+
+    auto [cap_ids, cap_readable] = GetChunkBeltCapTexCoordIds(c_coord);
+    if (cap_readable > 0) {
+        for (std::size_t i = 0; i < SafeCast<std::size_t>(Chunk::kChunkArea) * kBeltCapCount; ++i) {
+            cap_ids[i] = 0;
+        }
+    }
 }
 
 void game::World::Clear() {
     worldChunks_.clear();
     chunkTexCoordIds_.clear();
+    chunkBeltCapTexCoordIds_.clear();
     for (auto& list : logicLists_) {
         list.clear();
     }
@@ -118,20 +127,16 @@ const game::ChunkTile* game::World::GetTile(const WorldCoord& coord, const TileL
     return nullptr;
 }
 
-std::pair<SpriteTexCoordIndexT*, int> game::World::GetChunkTexCoordIds(const ChunkCoord& c_coord) noexcept {
-    const auto pair = const_cast<const World*>(this)->GetChunkTexCoordIds(c_coord);
-    return {const_cast<SpriteTexCoordIndexT*>(pair.first), pair.second};
-}
-
-
-std::pair<const SpriteTexCoordIndexT*, int> game::World::GetChunkTexCoordIds(const ChunkCoord& c_coord) const noexcept {
-    const auto& x_dvector = chunkTexCoordIds_[c_coord.y];
-
+template <typename TDVector>
+static std::pair<const SpriteTexCoordIndexT*, int> GetChunkArrayIds(const TDVector& chunk_dvector,
+                                                                      const ChunkCoord& c_coord) noexcept {
     // Check y dvector in range
-    if (-c_coord.y > SafeCast<ChunkCoordAxis>(chunkTexCoordIds_.size_front()) ||
-        c_coord.y >= SafeCast<ChunkCoordAxis>(chunkTexCoordIds_.size_back())) {
+    if (-c_coord.y > SafeCast<ChunkCoordAxis>(chunk_dvector.size_front()) ||
+        c_coord.y >= SafeCast<ChunkCoordAxis>(chunk_dvector.size_back())) {
         return {nullptr, 0};
     }
+
+    const auto& x_dvector = chunk_dvector[c_coord.y];
 
     const auto size_front = SafeCast<ChunkCoordAxis>(x_dvector.size_front());
     const auto size_back  = SafeCast<ChunkCoordAxis>(x_dvector.size_back());
@@ -149,7 +154,30 @@ std::pair<const SpriteTexCoordIndexT*, int> game::World::GetChunkTexCoordIds(con
         }
     }
 
+    if (readable_amount == 0) {
+        return {nullptr, 0};
+    }
+
     return {x_dvector[c_coord.x].data(), readable_amount};
+}
+
+std::pair<SpriteTexCoordIndexT*, int> game::World::GetChunkTexCoordIds(const ChunkCoord& c_coord) noexcept {
+    const auto pair = const_cast<const World*>(this)->GetChunkTexCoordIds(c_coord);
+    return {const_cast<SpriteTexCoordIndexT*>(pair.first), pair.second};
+}
+
+std::pair<const SpriteTexCoordIndexT*, int> game::World::GetChunkTexCoordIds(const ChunkCoord& c_coord) const noexcept {
+    return GetChunkArrayIds(chunkTexCoordIds_, c_coord);
+}
+
+std::pair<SpriteTexCoordIndexT*, int> game::World::GetChunkBeltCapTexCoordIds(const ChunkCoord& c_coord) noexcept {
+    const auto pair = const_cast<const World*>(this)->GetChunkBeltCapTexCoordIds(c_coord);
+    return {const_cast<SpriteTexCoordIndexT*>(pair.first), pair.second};
+}
+
+std::pair<const SpriteTexCoordIndexT*, int> game::World::GetChunkBeltCapTexCoordIds(
+    const ChunkCoord& c_coord) const noexcept {
+    return GetChunkArrayIds(chunkBeltCapTexCoordIds_, c_coord);
 }
 
 SpriteTexCoordIndexT game::World::GetTexCoordId(const WorldCoord& coord, const TileLayer layer) const noexcept {
@@ -171,6 +199,29 @@ void game::World::SetTexCoordId(const ChunkCoord& c_coord,
                                 const SpriteTexCoordIndexT id) noexcept {
     chunkTexCoordIds_[c_coord.y][c_coord.x]
                      [(ct_coord.y * Chunk::kChunkWidth + ct_coord.x) * kTileLayerCount + static_cast<int>(layer)] = id;
+}
+
+SpriteTexCoordIndexT game::World::GetBeltCapTexCoordId(const WorldCoord& coord, const Orientation edge) const noexcept {
+    const auto c_coord  = WorldCToChunkC(coord);
+    const auto ct_coord = Chunk::WorldCToChunkTileC(coord);
+    return chunkBeltCapTexCoordIds_[c_coord.y][c_coord.x]
+                                   [(ct_coord.y * Chunk::kChunkWidth + ct_coord.x) * kBeltCapCount +
+                                    static_cast<int>(edge)];
+}
+
+void game::World::SetBeltCapTexCoordId(const WorldCoord& coord,
+                                       const Orientation edge,
+                                       const SpriteTexCoordIndexT id) noexcept {
+    SetBeltCapTexCoordId(WorldCToChunkC(coord), Chunk::WorldCToChunkTileC(coord), edge, id);
+}
+
+void game::World::SetBeltCapTexCoordId(const ChunkCoord& c_coord,
+                                       const ChunkTileCoord& ct_coord,
+                                       const Orientation edge,
+                                       const SpriteTexCoordIndexT id) noexcept {
+    chunkBeltCapTexCoordIds_[c_coord.y][c_coord.x]
+                            [(ct_coord.y * Chunk::kChunkWidth + ct_coord.x) * kBeltCapCount + static_cast<int>(edge)] =
+        id;
 }
 
 void game::World::EnableAnimation(const WorldCoord& coord, const TileLayer tlayer) noexcept {
@@ -497,6 +548,18 @@ void Generate(game::World& world, const data::PrototypeManager& proto, const int
             assert(resource_amount > 0);
             tile_resource.template MakeUniqueData<proto::ResourceEntityData>(resource_amount);
         });
+
+    // Update belt caps along chunk borders in case adjacent chunks already have belts
+    const auto top_left = game::World::ChunkCToWorldC({chunk_x, chunk_y});
+    constexpr auto kMax = game::Chunk::kChunkWidth - 1;
+    for (WorldCoordAxis x = 0; x < game::Chunk::kChunkWidth; ++x) {
+        game::ConveyorUpdateTileCaps(world, {top_left.x + x, top_left.y});
+        game::ConveyorUpdateTileCaps(world, {top_left.x + x, top_left.y + kMax});
+    }
+    for (WorldCoordAxis y = 1; y < kMax; ++y) {
+        game::ConveyorUpdateTileCaps(world, {top_left.x, top_left.y + y});
+        game::ConveyorUpdateTileCaps(world, {top_left.x + kMax, top_left.y + y});
+    }
 }
 
 

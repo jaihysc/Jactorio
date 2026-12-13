@@ -57,6 +57,7 @@ void proto::Conveyor::OnDeserialize(game::World& world, const WorldCoord& coord,
     assert(origin_data != nullptr);
 
     ConveyorNeighborConnect(world, coord);
+    ConveyorUpdateCapsAround(world, coord);
 }
 
 void proto::Conveyor::PostLoad() {

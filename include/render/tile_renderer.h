@@ -151,12 +151,13 @@ namespace jactorio::render
                              int chunk_span,
                              Position2<int> render_tile_offset) const noexcept;
 
-        /// Prepares 1 chunk to r_layer using data from tex_coord_ids
-        /// tex_coord_ids should never be nullptr
+        /// Prepares 1 chunk to r_layer using data from tex_coord_ids and cap_tex_coord_ids
+        /// tex_coord_ids and cap_tex_coord_ids should never be nullptr
         /// \param tile_start Only prepares tiles with x >= tile_start.x && y >= tile_start.y
         /// \param tile_end Only prepares tiles with x < tile_end.x && y < tile_end.y
         void PrepareChunk(TRenderBuffer& r_layer,
                           const SpriteTexCoordIndexT* tex_coord_ids,
+                          const SpriteTexCoordIndexT* cap_tex_coord_ids,
                           Position2<int> render_tile_offset,
                           Position2<uint8_t> tile_start,
                           Position2<uint8_t> tile_end) const noexcept;
