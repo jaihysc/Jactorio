@@ -159,6 +159,26 @@ namespace jactorio::game
     /// See ConveyorCalcLineOrien
     void ConveyorUpdateNeighborLineOrien(World& world, const WorldCoord& coord);
 
+    /// \return true if line_orien is straight (up, right, down, left) rather than a corner
+    J_NODISCARD bool IsStraightLineOrientation(proto::LineOrientation line_orien) noexcept;
+
+    /// \return Starting cap sprite set offset for a belt moving in direction
+    J_NODISCARD proto::LineCapOrientation GetStartCapOrien(Orientation direction) noexcept;
+
+    /// \return Ending cap sprite set offset for a belt moving in direction
+    J_NODISCARD proto::LineCapOrientation GetEndCapOrien(Orientation direction) noexcept;
+
+    /// Calculates belt cap tex coord id for tile_coord's given edge (0 if no cap should be drawn)
+    J_NODISCARD SpriteTexCoordIndexT ConveyorCalcCapTexCoordId(const World& world,
+                                                               const WorldCoord& tile_coord,
+                                                               Orientation edge);
+
+    /// Updates all 4 edge belt cap tex coord ids at tile_coord
+    void ConveyorUpdateTileCaps(World& world, const WorldCoord& coord);
+
+    /// Updates belt cap tex coord ids at coord and affected neighboring tiles
+    void ConveyorUpdateCapsAround(World& world, const WorldCoord& coord);
+
     /// Updates the termination type for 4 neighbors of coord
     /// \remark Expects conveyor at coord to exist
     void ConveyorUpdateNeighborTermination(World& world, const WorldCoord& coord);

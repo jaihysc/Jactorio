@@ -2,6 +2,8 @@
 
 #include "game/logic/conveyor_utility.h"
 
+#include <array>
+
 #include "game/logic/conveyor_struct.h"
 #include "game/world/world.h"
 #include "proto/abstract/conveyor.h"
@@ -21,12 +23,14 @@ void game::BuildConveyor(World& world,
     ConveyorNeighborConnect(world, coord);
     ConveyorUpdateNeighborTermination(world, coord);
     ConveyorUpdateNeighborLineOrien(world, coord);
+    ConveyorUpdateCapsAround(world, coord);
 }
 
 void game::RemoveConveyor(World& world, const WorldCoord& coord, const LogicGroup logic_group) {
     ConveyorNeighborDisconnect(world, coord);
     ConveyorDestroy(world, coord, logic_group);
     ConveyorUpdateNeighborLineOrien(world, coord);
+    ConveyorUpdateCapsAround(world, coord);
 }
 
 
@@ -624,6 +628,125 @@ void game::ConveyorUpdateNeighborLineOrien(World& world, const WorldCoord& coord
     ConveyorUpdateLineOrien(world, {coord.x + 1, coord.y});
     ConveyorUpdateLineOrien(world, {coord.x, coord.y + 1});
     ConveyorUpdateLineOrien(world, {coord.x - 1, coord.y});
+}
+
+bool game::IsStraightLineOrientation(const proto::LineOrientation line_orien) noexcept {
+    switch (line_orien) {
+    case proto::LineOrientation::up:
+    case proto::LineOrientation::right:
+    case proto::LineOrientation::down:
+    case proto::LineOrientation::left:
+        return true;
+    default:
+        return false;
+    }
+}
+
+proto::LineCapOrientation game::GetStartCapOrien(const Orientation direction) noexcept {
+    switch (direction) {
+    case Orientation::up:
+        return proto::LineCapOrientation::up_start;
+    case Orientation::right:
+        return proto::LineCapOrientation::right_start;
+    case Orientation::down:
+        return proto::LineCapOrientation::down_start;
+    case Orientation::left:
+        return proto::LineCapOrientation::left_start;
+    default:
+        assert(false);
+        return proto::LineCapOrientation::up_start;
+    }
+}
+
+proto::LineCapOrientation game::GetEndCapOrien(const Orientation direction) noexcept {
+    switch (direction) {
+    case Orientation::up:
+        return proto::LineCapOrientation::up_end;
+    case Orientation::right:
+        return proto::LineCapOrientation::right_end;
+    case Orientation::down:
+        return proto::LineCapOrientation::down_end;
+    case Orientation::left:
+        return proto::LineCapOrientation::left_end;
+    default:
+        assert(false);
+        return proto::LineCapOrientation::up_end;
+    }
+}
+
+SpriteTexCoordIndexT game::ConveyorCalcCapTexCoordId(const World& world,
+                                                     const WorldCoord& tile_coord,
+                                                     const Orientation edge) {
+    if (world.GetChunkW(tile_coord) == nullptr) {
+        return 0;
+    }
+
+    // Conveyor tiles (belts/splitters) already occupy the full tile and should not receive neighbor caps
+    auto [self_proto, self_data] = GetConveyorInfo(world, tile_coord);
+    if (self_data != nullptr && self_data->structure != nullptr) {
+        return 0;
+    }
+
+    const auto neigh_coord         = tile_coord.Incremented(edge);
+    auto [neigh_proto, neigh_data] = GetConveyorInfo(world, neigh_coord);
+    if (neigh_proto == nullptr || neigh_proto->GetCategory() != proto::Category::transport_belt) {
+        return 0;
+    }
+    if (neigh_data == nullptr || neigh_data->structure == nullptr) {
+        return 0;
+    }
+    if (neigh_proto->sprite == nullptr || neigh_proto->sprite->texCoordId == 0) {
+        return 0;
+    }
+
+    const auto neigh_dir = neigh_data->structure->direction;
+    if (neigh_dir == Orientation::Invert(edge)) {
+        // Neighbor belt exits into tile_coord
+        return neigh_proto->sprite->texCoordId + static_cast<SpriteTexCoordIndexT>(GetEndCapOrien(neigh_dir));
+    }
+    if (neigh_dir == edge && IsStraightLineOrientation(ConveyorCalcLineOrien(world, neigh_coord, neigh_dir))) {
+        // Straight neighbor belt starts at neigh_coord heading away from tile_coord
+        return neigh_proto->sprite->texCoordId + static_cast<SpriteTexCoordIndexT>(GetStartCapOrien(neigh_dir));
+    }
+
+    return 0;
+}
+
+void game::ConveyorUpdateTileCaps(World& world, const WorldCoord& coord) {
+    if (world.GetChunkW(coord) == nullptr) {
+        return;
+    }
+
+    constexpr std::array<Orientation, 4> edges = {
+        Orientation::up,
+        Orientation::right,
+        Orientation::down,
+        Orientation::left,
+    };
+    for (const auto edge : edges) {
+        world.SetBeltCapTexCoordId(coord, edge, ConveyorCalcCapTexCoordId(world, coord, edge));
+    }
+}
+
+void game::ConveyorUpdateCapsAround(World& world, const WorldCoord& coord) {
+    ConveyorUpdateTileCaps(world, coord);
+
+    constexpr std::array<Orientation, 4> dirs = {
+        Orientation::up,
+        Orientation::right,
+        Orientation::down,
+        Orientation::left,
+    };
+    for (const auto dir : dirs) {
+        const auto neigh_coord = coord.Incremented(dir);
+        ConveyorUpdateTileCaps(world, neigh_coord);
+
+        // If a neighbor changed between straight and corner, the tile behind it gains/loses a starting cap
+        auto [neigh_proto, neigh_data] = GetConveyorInfo(world, neigh_coord);
+        if (neigh_data != nullptr && neigh_data->structure != nullptr) {
+            ConveyorUpdateTileCaps(world, neigh_coord.Incremented(neigh_data->structure->direction, -1));
+        }
+    }
 }
 
 

@@ -433,4 +433,30 @@ namespace jactorio::game
         ASSERT_EQ(result_logic_list.size(), 1);
         EXPECT_EQ(old_logic_object, result_logic_list[0]);
     }
+
+    TEST_F(WorldTest, BeltCapTexCoordIds) {
+        world_.EmplaceChunk({0, 0});
+        world_.SetBeltCapTexCoordId({4, 5}, Orientation::up, 42);
+        world_.SetBeltCapTexCoordId({4, 5}, Orientation::right, 43);
+        world_.SetBeltCapTexCoordId({4, 5}, Orientation::down, 44);
+        world_.SetBeltCapTexCoordId({4, 5}, Orientation::left, 45);
+
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({4, 5}, Orientation::up), 42);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({4, 5}, Orientation::right), 43);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({4, 5}, Orientation::down), 44);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({4, 5}, Orientation::left), 45);
+
+        auto result = TestSerializeDeserialize(world_);
+        EXPECT_EQ(result.GetBeltCapTexCoordId({4, 5}, Orientation::up), 42);
+        EXPECT_EQ(result.GetBeltCapTexCoordId({4, 5}, Orientation::right), 43);
+        EXPECT_EQ(result.GetBeltCapTexCoordId({4, 5}, Orientation::down), 44);
+        EXPECT_EQ(result.GetBeltCapTexCoordId({4, 5}, Orientation::left), 45);
+
+        world_.DeleteChunk({0, 0});
+        auto [cap_ptr, readable] = world_.GetChunkBeltCapTexCoordIds({0, 0});
+        ASSERT_EQ(readable, 1);
+        for (int i = 0; i < Chunk::kChunkArea * World::kBeltCapCount; ++i) {
+            EXPECT_EQ(cap_ptr[i], 0);
+        }
+    }
 } // namespace jactorio::game

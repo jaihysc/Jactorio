@@ -61,6 +61,13 @@ namespace jactorio::game
         using TexCoordIdArrayT = std::array<SpriteTexCoordIndexT, Chunk::kChunkArea * kTileLayerCount>;
 
     public:
+        /// Number of belt cap slots per tile (one for each cardinal edge: up, right, down, left)
+        static constexpr int kBeltCapCount = 4;
+
+    private:
+        using BeltCapTexCoordIdArrayT = std::array<SpriteTexCoordIndexT, Chunk::kChunkArea * kBeltCapCount>;
+
+    public:
         static ChunkCoordAxis WorldCToChunkC(WorldCoordAxis coord);
         static ChunkCoord WorldCToChunkC(const WorldCoord& coord);
         /// Chunk coord -> World coord at first tile of chunk
@@ -100,6 +107,9 @@ namespace jactorio::game
 
             fill_to_axis(chunkTexCoordIds_, c_coord.y);
             fill_to_axis(chunkTexCoordIds_[c_coord.y], c_coord.x);
+
+            fill_to_axis(chunkBeltCapTexCoordIds_, c_coord.y);
+            fill_to_axis(chunkBeltCapTexCoordIds_[c_coord.y], c_coord.x);
 
             return it->second;
         }
@@ -155,6 +165,17 @@ namespace jactorio::game
         J_NODISCARD std::pair<const SpriteTexCoordIndexT*, int> GetChunkTexCoordIds(
             const ChunkCoord& c_coord) const noexcept;
 
+        /// \return First: Pointer to contiguous belt cap tex coord ids (kBeltCapCount per tile),
+        /// starting at first tile of requested chunk
+        /// \return Second: Number of chunks that can be read from the pointer
+        J_NODISCARD std::pair<SpriteTexCoordIndexT*, int> GetChunkBeltCapTexCoordIds(const ChunkCoord& c_coord) noexcept;
+
+        /// \return First: Pointer to contiguous belt cap tex coord ids (kBeltCapCount per tile),
+        /// starting at first tile of requested chunk
+        /// \return Second: Number of chunks that can be read from the pointer
+        J_NODISCARD std::pair<const SpriteTexCoordIndexT*, int> GetChunkBeltCapTexCoordIds(
+            const ChunkCoord& c_coord) const noexcept;
+
 
         /// \return tex coord id at given coord and layer
         J_NODISCARD SpriteTexCoordIndexT GetTexCoordId(const WorldCoord& coord, TileLayer layer) const noexcept;
@@ -167,6 +188,18 @@ namespace jactorio::game
                            const ChunkTileCoord& ct_coord,
                            TileLayer layer,
                            SpriteTexCoordIndexT id) noexcept;
+
+        /// \return Belt cap tex coord id at given coord and tile edge (0 if none)
+        J_NODISCARD SpriteTexCoordIndexT GetBeltCapTexCoordId(const WorldCoord& coord, Orientation edge) const noexcept;
+
+        /// Sets belt cap tex coord id for given world coord at tile edge
+        void SetBeltCapTexCoordId(const WorldCoord& coord, Orientation edge, SpriteTexCoordIndexT id) noexcept;
+
+        /// Sets belt cap tex coord id for given chunk coord, chunk tile coord at tile edge
+        void SetBeltCapTexCoordId(const ChunkCoord& c_coord,
+                                  const ChunkTileCoord& ct_coord,
+                                  Orientation edge,
+                                  SpriteTexCoordIndexT id) noexcept;
 
         /// Enables animation for multi-tile(if exists) at tile layer at coord
         /// - Uses animation offset from TileRenderer
@@ -256,7 +289,12 @@ namespace jactorio::game
 
         CEREAL_SERIALIZE(archive) {
             // NOTE: Unique data is only available after deserializing worldChunks_
-            archive(updateDispatcher, chunkTexCoordIds_, worldChunks_, logicLists_, worldGenSeed_);
+            archive(updateDispatcher,
+                    chunkTexCoordIds_,
+                    chunkBeltCapTexCoordIds_,
+                    worldChunks_,
+                    logicLists_,
+                    worldGenSeed_);
         }
 
         UpdateDispatcher updateDispatcher;
@@ -266,6 +304,7 @@ namespace jactorio::game
         using ChunkHasher = hash<ChunkKey>;
 
         DVector<DVector<TexCoordIdArrayT>> chunkTexCoordIds_;
+        DVector<DVector<BeltCapTexCoordIdArrayT>> chunkBeltCapTexCoordIds_;
 
         /// Chunks increment heading right and down
         std::unordered_map<ChunkKey, Chunk, ChunkHasher> worldChunks_;

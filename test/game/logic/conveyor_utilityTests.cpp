@@ -10,6 +10,8 @@
 #include "jactorioTests.h"
 
 #include "game/world/world.h"
+#include "proto/container_entity.h"
+#include "proto/tile.h"
 #include "proto/transport_belt.h"
 
 namespace jactorio::game
@@ -1001,5 +1003,161 @@ namespace jactorio::game
         ConveyorUpdateNeighborTermination(world_, {0, 1});
         EXPECT_EQ(con_struct.length, 1);
         EXPECT_EQ(con_struct.terminationType, ConveyorStruct::TerminationType::straight);
+    }
+
+    class ConveyorCapTest : public testing::Test
+    {
+    protected:
+        World world_;
+        Logic logic_;
+        proto::Tile landTile_;
+        proto::TransportBelt belt_;
+        proto::Sprite sprite_;
+
+        void EmplaceLandChunk(const ChunkCoord& c_coord) {
+            auto& chunk = world_.EmplaceChunk(c_coord);
+            for (auto& tile : chunk.Tiles(TileLayer::base)) {
+                tile.SetPrototype(Orientation::up, &landTile_);
+            }
+        }
+
+        void SetUp() override {
+            landTile_.isWater = false;
+            EmplaceLandChunk({0, 0});
+            belt_.sprite       = &sprite_;
+            sprite_.texCoordId = 1000;
+        }
+
+        void BuildBelt(const WorldCoord& coord, const Orientation dir) {
+            ASSERT_TRUE(world_.Place(coord, dir, belt_));
+            belt_.OnBuild(world_, logic_, coord, dir);
+        }
+
+        void RemoveBelt(const WorldCoord& coord) {
+            auto* tile = world_.GetTile(coord, TileLayer::entity);
+            ASSERT_NE(tile, nullptr);
+            const auto dir = tile->GetOrientation();
+            belt_.OnRemove(world_, logic_, coord);
+            ASSERT_TRUE(world_.Remove(coord, dir));
+        }
+
+        SpriteTexCoordIndexT CapId(const proto::LineCapOrientation cap_orien) const {
+            return sprite_.texCoordId + static_cast<SpriteTexCoordIndexT>(cap_orien);
+        }
+    };
+
+    TEST_F(ConveyorCapTest, SingleBeltAllDirections) {
+        // Up belt at {2, 2}
+        BuildBelt({2, 2}, Orientation::up);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 3}, Orientation::up), CapId(proto::LineCapOrientation::up_start));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 1}, Orientation::down), CapId(proto::LineCapOrientation::up_end));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::up), 0);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({1, 2}, Orientation::right), 0);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({3, 2}, Orientation::left), 0);
+        RemoveBelt({2, 2});
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 3}, Orientation::up), 0);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 1}, Orientation::down), 0);
+
+        // Right belt at {2, 2}
+        BuildBelt({2, 2}, Orientation::right);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({1, 2}, Orientation::right),
+                  CapId(proto::LineCapOrientation::right_start));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({3, 2}, Orientation::left), CapId(proto::LineCapOrientation::right_end));
+        RemoveBelt({2, 2});
+
+        // Down belt at {2, 2}
+        BuildBelt({2, 2}, Orientation::down);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 1}, Orientation::down), CapId(proto::LineCapOrientation::down_start));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 3}, Orientation::up), CapId(proto::LineCapOrientation::down_end));
+        RemoveBelt({2, 2});
+
+        // Left belt at {2, 2}
+        BuildBelt({2, 2}, Orientation::left);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({3, 2}, Orientation::left), CapId(proto::LineCapOrientation::left_start));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({1, 2}, Orientation::right), CapId(proto::LineCapOrientation::left_end));
+    }
+
+    TEST_F(ConveyorCapTest, StraightLineOnlyCapsEnds) {
+        // > > > at {1, 2}, {2, 2}, {3, 2}
+        BuildBelt({1, 2}, Orientation::right);
+        BuildBelt({2, 2}, Orientation::right);
+        BuildBelt({3, 2}, Orientation::right);
+
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({0, 2}, Orientation::right),
+                  CapId(proto::LineCapOrientation::right_start));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({1, 2}, Orientation::right), 0);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({1, 2}, Orientation::left), 0);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::right), 0);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::left), 0);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({3, 2}, Orientation::left), 0);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({4, 2}, Orientation::left), CapId(proto::LineCapOrientation::right_end));
+
+        // Removing middle belt restores caps on {2, 2} for both sides
+        RemoveBelt({2, 2});
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::left), CapId(proto::LineCapOrientation::right_end));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::right),
+                  CapId(proto::LineCapOrientation::right_start));
+    }
+
+    TEST_F(ConveyorCapTest, CornerBeltHasNoStartCapBehindAndStraightTogglesIt) {
+        //   ^  {2, 2}
+        // >    {1, 2}
+        BuildBelt({1, 2}, Orientation::right);
+        BuildBelt({2, 2}, Orientation::up);
+
+        // {2, 2} is left_up corner: no start cap at {2, 3}, yes end cap at {2, 1}
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 3}, Orientation::up), 0);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 1}, Orientation::down), CapId(proto::LineCapOrientation::up_end));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::left), 0);
+
+        // Adding < at {3, 2} makes {2, 2} a T-junction (straight up), so {2, 3} gains up_start cap
+        BuildBelt({3, 2}, Orientation::left);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 3}, Orientation::up), CapId(proto::LineCapOrientation::up_start));
+
+        // Removing {3, 2} reverts {2, 2} back to corner, removing up_start cap from {2, 3}
+        RemoveBelt({3, 2});
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 3}, Orientation::up), 0);
+    }
+
+    TEST_F(ConveyorCapTest, FourCapsOnSingleEmptyTileAndUnderNonConveyor) {
+        // 4 belts pointing into {2, 2} from all 4 directions
+        BuildBelt({2, 1}, Orientation::down);
+        BuildBelt({3, 2}, Orientation::left);
+        BuildBelt({2, 3}, Orientation::up);
+        BuildBelt({1, 2}, Orientation::right);
+
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::up), CapId(proto::LineCapOrientation::down_end));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::right), CapId(proto::LineCapOrientation::left_end));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::down), CapId(proto::LineCapOrientation::up_end));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::left), CapId(proto::LineCapOrientation::right_end));
+
+        // Non-conveyor entity on {2, 2} preserves caps underneath it
+        proto::ContainerEntity chest;
+        TestSetupContainer(world_, {2, 2}, Orientation::up, chest);
+        ConveyorUpdateTileCaps(world_, {2, 2});
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::up), CapId(proto::LineCapOrientation::down_end));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::right), CapId(proto::LineCapOrientation::left_end));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::down), CapId(proto::LineCapOrientation::up_end));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({2, 2}, Orientation::left), CapId(proto::LineCapOrientation::right_end));
+    }
+
+    TEST_F(ConveyorCapTest, CrossChunkBoundary) {
+        EmplaceLandChunk({1, 0});
+
+        BuildBelt({31, 5}, Orientation::right);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({30, 5}, Orientation::right),
+                  CapId(proto::LineCapOrientation::right_start));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({32, 5}, Orientation::left),
+                  CapId(proto::LineCapOrientation::right_end));
+
+        BuildBelt({32, 5}, Orientation::right);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({32, 5}, Orientation::left), 0);
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({33, 5}, Orientation::left),
+                  CapId(proto::LineCapOrientation::right_end));
+
+        RemoveBelt({32, 5});
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({32, 5}, Orientation::left),
+                  CapId(proto::LineCapOrientation::right_end));
+        EXPECT_EQ(world_.GetBeltCapTexCoordId({33, 5}, Orientation::left), 0);
     }
 } // namespace jactorio::game

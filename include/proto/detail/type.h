@@ -38,6 +38,20 @@ namespace jactorio::proto
         left      = 1,
         left_up   = 4,
     };
+
+    /// Belt starting and ending cap sprite set offsets in transport-belt.png
+    /// Placed on the neighboring tile adjacent to the belt end
+    enum class LineCapOrientation
+    {
+        up_start    = 12,
+        down_end    = 13,
+        right_start = 14,
+        left_end    = 15,
+        down_start  = 16,
+        up_end      = 17,
+        left_start  = 18,
+        right_end   = 19,
+    };
 } // namespace jactorio::proto
 
 #endif // JACTORIO_INCLUDE_PROTO_DETAIL_TYPE_H

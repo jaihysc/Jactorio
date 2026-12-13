@@ -484,6 +484,9 @@ void render::TileRenderer::PrepareChunkRow(TRenderBuffer& r_layer,
         row_start.x += i - 1; // i gets increment extra time at end of while
     }
 
+    auto [cap_ids, cap_readable] = world.GetChunkBeltCapTexCoordIds(row_start);
+    assert(cap_readable == readable_chunks);
+
     // Despite being readable, the chunk may not be generated
     auto tex_ids_2 = tex_ids; // Cannot move the original pointer
     for (int i = 0; i < readable_chunks; ++i) {
@@ -494,9 +497,9 @@ void render::TileRenderer::PrepareChunkRow(TRenderBuffer& r_layer,
         tex_ids_2 += game::Chunk::kChunkArea * game::kTileLayerCount;
     }
 
-    // Allocate for the maximum possible tile layers to render
+    // Allocate for the maximum possible tile layers and belt caps to render
     const auto required_r_layer_capacity =
-        SafeCast<uint32_t>(chunk_span * game::Chunk::kChunkArea * game::kTileLayerCount);
+        SafeCast<uint32_t>(chunk_span * game::Chunk::kChunkArea * (game::kTileLayerCount + game::World::kBeltCapCount));
     if (required_r_layer_capacity > r_layer.Capacity()) {
         r_layer.Reserve(required_r_layer_capacity);
         return;
@@ -532,31 +535,37 @@ void render::TileRenderer::PrepareChunkRow(TRenderBuffer& r_layer,
         // PrepareOverlayLayers(r_layer, chunk, render_tile_offset); // Unused
         PrepareChunk(r_layer,
                      tex_ids,
+                     cap_ids,
                      {chunk_render_tile_offset_x, render_tile_offset.y},
                      {SafeCast<uint8_t>(skip_tiles_left), SafeCast<uint8_t>(skip_tiles_top)},
                      {SafeCast<uint8_t>(tiles_prepare_x), SafeCast<uint8_t>(tiles_prepare_y)});
         tex_ids += game::Chunk::kChunkArea * game::kTileLayerCount;
+        cap_ids += game::Chunk::kChunkArea * game::World::kBeltCapCount;
     }
 }
 
 FORCEINLINE void render::TileRenderer::PrepareChunk(TRenderBuffer& r_layer,
                                                     const SpriteTexCoordIndexT* tex_coord_ids,
+                                                    const SpriteTexCoordIndexT* cap_tex_coord_ids,
                                                     const Position2<int> render_tile_offset,
                                                     const Position2<uint8_t> tile_start,
                                                     const Position2<uint8_t> tile_end) const noexcept {
     tex_coord_ids += tile_start.y * game::Chunk::kChunkWidth * game::kTileLayerCount;
+    cap_tex_coord_ids += tile_start.y * game::Chunk::kChunkWidth * game::World::kBeltCapCount;
 
 
     for (ChunkTileCoordAxis tile_y = tile_start.y; tile_y < tile_end.y; ++tile_y) {
         const auto pixel_y = (render_tile_offset.y + tile_y) * SafeCast<int>(tileWidth);
 
         tex_coord_ids += tile_start.x * game::kTileLayerCount;
+        cap_tex_coord_ids += tile_start.x * game::World::kBeltCapCount;
 
         for (ChunkTileCoordAxis tile_x = tile_start.x; tile_x < tile_end.x; ++tile_x) {
             const auto pixel_x = (render_tile_offset.x + tile_x) * SafeCast<int>(tileWidth);
 
             // Manually unrolled 3 times
             static_assert(3 == game::kTileLayerCount);
+            static_assert(4 == game::World::kBeltCapCount);
 
             // 1
             if (tex_coord_ids[0] != 0) {
@@ -570,6 +579,14 @@ FORCEINLINE void render::TileRenderer::PrepareChunk(TRenderBuffer& r_layer,
                     {{SafeCast<uint16_t>(pixel_x), SafeCast<uint16_t>(pixel_y), 0}, tex_coord_ids[1]});
             }
 
+            // Belt caps (drawn under entity layer so adjacent non-belt entities render on top)
+            for (int cap_i = 0; cap_i < game::World::kBeltCapCount; ++cap_i) {
+                if (cap_tex_coord_ids[cap_i] != 0) {
+                    r_layer.UncheckedPushBack(
+                        {{SafeCast<uint16_t>(pixel_x), SafeCast<uint16_t>(pixel_y), 0}, cap_tex_coord_ids[cap_i]});
+                }
+            }
+
             // 3
             if (tex_coord_ids[2] != 0) {
                 r_layer.UncheckedPushBack(
@@ -577,9 +594,11 @@ FORCEINLINE void render::TileRenderer::PrepareChunk(TRenderBuffer& r_layer,
             }
 
             tex_coord_ids += 3;
+            cap_tex_coord_ids += 4;
         }
 
         tex_coord_ids += (game::Chunk::kChunkWidth - tile_end.x) * game::kTileLayerCount;
+        cap_tex_coord_ids += (game::Chunk::kChunkWidth - tile_end.x) * game::World::kBeltCapCount;
     }
 }
 

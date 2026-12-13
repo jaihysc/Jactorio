@@ -2,8 +2,10 @@
 
 #include "game/input/mouse_selection.h"
 
+#include "game/logic/conveyor_utility.h"
 #include "game/player/player.h"
 #include "game/world/world.h"
+#include "proto/abstract/conveyor.h"
 #include "proto/abstract/entity.h"
 #include "proto/sprite.h"
 #include "render/tile_renderer.h"
@@ -37,6 +39,25 @@ void game::MouseSelection::DrawCursorOverlay(render::TileRenderer& renderer,
         assert(selected_entity != nullptr);
 
         if (selected_entity != nullptr && selected_entity->placeable) {
+            if (selected_entity->GetCategory() == proto::Category::transport_belt) {
+                const auto* belt = SafeCast<const proto::Conveyor*>(selected_entity);
+                if (belt->sprite != nullptr) {
+                    auto prepare_cap = [&](const WorldCoord& cap_coord, const proto::LineCapOrientation cap_orien) {
+                        const auto* cap_tile = world.GetTile(cap_coord, TileLayer::entity);
+                        if (cap_tile != nullptr && cap_tile->GetPrototype() == nullptr) {
+                            renderer.PrepareSprite(
+                                cap_coord, belt->sprite->texCoordId + static_cast<SpriteTexCoordIndexT>(cap_orien));
+                        }
+                    };
+
+                    const auto line_orien = ConveyorCalcLineOrien(world, cursor_coord, orientation);
+                    if (IsStraightLineOrientation(line_orien)) {
+                        prepare_cap(cursor_coord.Incremented(orientation, -1), GetStartCapOrien(orientation));
+                    }
+                    prepare_cap(cursor_coord.Incremented(orientation), GetEndCapOrien(orientation));
+                }
+            }
+
             // Has item selected
             renderer.PrepareSprite(cursor_coord,
                                    selected_entity->OnGetTexCoordId(world, cursor_coord, orientation),
